@@ -47,7 +47,7 @@
             <!-- 1단계: 영수증 업로드/촬영 -->
             <div class="card upload-box">
                 <h2><span class="dot"></span> 1. 영수증 사진 업로드 또는 촬영</h2>
-                <p style="font-size: 12px; color: #6b7280; margin-bottom: 12px;">영수증 글자가 선명하게 남도록 고가독성 해상도로 저장됩니다.</p>
+                <p style="font-size: 12px; color: #6b7280; margin-bottom: 12px;">가독성과 용량의 균형을 맞춘 해상도로 영수증을 저장합니다.</p>
                 <label class="upload-btn">
                     📷 영수증 사진 선택 / 촬영하기
                     <input type="file" id="receiptInput" accept="image/*" multiple onchange="handleReceiptUpload(event)" style="display: none;">
@@ -276,7 +276,7 @@
             document.getElementById('totalAmountDisplay').innerText = `€ ${total.toFixed(2)}`;
         }
 
-        // 가독성 확보를 위한 해상도 및 압축 품질 설정 (최대 너비 1200px, JPEG 품질 0.88)
+        // 가독성과 저장 용량의 균형: 최대 너비 900px, JPEG 품질 0.78
         function compressImage(file) {
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
@@ -286,7 +286,7 @@
                         const canvas = document.createElement('canvas');
                         let width = img.width;
                         let height = img.height;
-                        const maxWidth = 1200;
+                        const maxWidth = 900;
                         if (width > maxWidth) {
                             height = Math.round((height * maxWidth) / width);
                             width = maxWidth;
@@ -295,7 +295,7 @@
                         canvas.height = height;
                         const ctx = canvas.getContext('2d');
                         ctx.drawImage(img, 0, 0, width, height);
-                        resolve(canvas.toDataURL('image/jpeg', 0.88));
+                        resolve(canvas.toDataURL('image/jpeg', 0.78));
                     };
                     img.onerror = function (err) { reject(err); };
                     img.src = e.target.result;
@@ -429,7 +429,7 @@
                 <div style="width: 226px; margin-bottom: 8px; box-sizing: border-box;">
                     <p style="font-size: 11px; margin: 0 0 4px 0; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">[영수증 ${idx + 1}] ${item.desc} (€ ${Number(item.amount).toFixed(2)})</p>
                     <div style="width: 100%; height: 185px; display: flex; align-items: center; justify-content: center; background: #fafafa; border: 1px solid #ddd; border-radius: 6px; overflow: hidden;">
-                        <img src="${item.image}" style="max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block;">
+                        <img src="${item.image}" style="max-width: 100%; max-height: 185px; width: auto; height: auto; display: block;">
                     </div>
                 </div>
             `;
@@ -531,15 +531,15 @@
                 const margin = 6;
                 const usableWidth = pdfWidth - margin * 2;
 
-                const canvas1 = await html2canvas(page1El, { scale: 2.2, useCORS: true, backgroundColor: '#ffffff' });
-                const imgData1 = canvas1.toDataURL('image/jpeg', 0.92);
+                const canvas1 = await html2canvas(page1El, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff' });
+                const imgData1 = canvas1.toDataURL('image/jpeg', 0.78);
                 const imgHeight1 = (canvas1.height * usableWidth) / canvas1.width;
                 pdf.addImage(imgData1, 'JPEG', margin, margin, usableWidth, Math.min(imgHeight1, pageHeight - margin * 2));
 
                 if (page2Items.length > 0) {
                     pdf.addPage();
-                    const canvas2 = await html2canvas(page2El, { scale: 2.2, useCORS: true, backgroundColor: '#ffffff' });
-                    const imgData2 = canvas2.toDataURL('image/jpeg', 0.92);
+                    const canvas2 = await html2canvas(page2El, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff' });
+                    const imgData2 = canvas2.toDataURL('image/jpeg', 0.78);
                     const imgHeight2 = (canvas2.height * usableWidth) / canvas2.width;
                     pdf.addImage(imgData2, 'JPEG', margin, margin, usableWidth, Math.min(imgHeight2, pageHeight - margin * 2));
                 }
