@@ -8,7 +8,6 @@
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'></script>
-    <!-- 순수 CSS 스타일 적용 -->
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background-color: #f9fafb; color: #1f2937; margin: 0; padding: 20px 0; }
         .container { max-width: 600px; margin: 0 auto; padding: 16px; }
@@ -82,7 +81,7 @@
                             <label>청구 연도 / 월</label>
                             <div class="grid-2">
                                 <input type="text" id="claimYear" value="2026" oninput="saveBasicInfo()" style="text-align: center;">
-                                <input type="text" id="claimMonth" value="10월" oninput="saveBasicInfo()" style="text-align: center;">
+                                <input type="text" id="claimMonth" value="11월" oninput="saveBasicInfo()" style="text-align: center;">
                             </div>
                         </div>
                         <div>
@@ -118,7 +117,7 @@
             </div>
 
             <!-- PDF 생성 버튼 및 초기화 버튼 -->
-            <button onclick="generatePDF()" class="btn-primary">
+            <button onclick="generatePDF()" id="pdfBtn" class="btn-primary">
                 모든 내역 모아서 청구서 PDF 다운로드
             </button>
             <button onclick="clearAllData()" class="btn-danger">
@@ -127,45 +126,52 @@
         </div>
     </div>
 
-    <!-- 숨겨진 PDF 렌더링 템플릿 -->
-    <div style="position: absolute; left: -9999px; top: 0; width: 800px; background: white; padding: 40px;" id="pdfTemplate">
-        <div style="font-family: 'Malgun Gothic', sans-serif; color: #111; max-width: 720px; margin: 0 auto;">
-            <h1 style="text-align: center; font-size: 24px; font-weight: bold; margin-bottom: 25px; border-bottom: 2px solid #333; padding-bottom: 10px;">재정 지출 청구서</h1>
+    <!-- 숨겨진 PDF 렌더링 템플릿 (페이지 1: 청구서 본문 + 영수증 1~9) -->
+    <div style="position: absolute; left: -9999px; top: 0; width: 760px; background: white; padding: 32px; box-sizing: border-box;" id="pdfTemplatePage1">
+        <div style="font-family: 'Malgun Gothic', sans-serif; color: #111; width: 100%;">
+            <h1 style="text-align: center; font-size: 22px; font-weight: bold; margin-bottom: 18px; border-bottom: 2px solid #333; padding-bottom: 8px;">재정 지출 청구서</h1>
             
-            <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 14px;">
+            <table style="width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 13px;">
                 <tr>
-                    <td style="border: 1px solid #ccc; padding: 10px; background: #f5f5f5; width: 25%; font-weight: bold;">1. 청구 일자</td>
-                    <td style="border: 1px solid #ccc; padding: 10px;" id="printDate">2026년 10월 29일</td>
+                    <td style="border: 1px solid #ccc; padding: 8px; background: #f5f5f5; width: 24%; font-weight: bold;">1. 청구 일자</td>
+                    <td style="border: 1px solid #ccc; padding: 8px;" id="printDate"></td>
                 </tr>
                 <tr>
-                    <td style="border: 1px solid #ccc; padding: 10px; background: #f5f5f5; font-weight: bold;">2. 청구 금액</td>
-                    <td style="border: 1px solid #ccc; padding: 10px; font-weight: bold; color: #d97706;" id="printAmount">€ 0.00</td>
+                    <td style="border: 1px solid #ccc; padding: 8px; background: #f5f5f5; font-weight: bold;">2. 청구 금액</td>
+                    <td style="border: 1px solid #ccc; padding: 8px; font-weight: bold; color: #d97706;" id="printAmount"></td>
                 </tr>
                 <tr>
-                    <td style="border: 1px solid #ccc; padding: 10px; background: #f5f5f5; font-weight: bold;">3. 청구 항목</td>
-                    <td style="border: 1px solid #ccc; padding: 10px;" id="printSubject">[유초등부] 주일학교</td>
+                    <td style="border: 1px solid #ccc; padding: 8px; background: #f5f5f5; font-weight: bold;">3. 청구 항목</td>
+                    <td style="border: 1px solid #ccc; padding: 8px;" id="printSubject"></td>
                 </tr>
                 <tr>
-                    <td style="border: 1px solid #ccc; padding: 10px; background: #f5f5f5; font-weight: bold;">4. 수취인 및 IBAN</td>
-                    <td style="border: 1px solid #ccc; padding: 10px;" id="printReceiver">이름: S Lee, IBAN: NL40 INGB 0701 6643 20</td>
+                    <td style="border: 1px solid #ccc; padding: 8px; background: #f5f5f5; font-weight: bold;">4. 수취인 및 IBAN</td>
+                    <td style="border: 1px solid #ccc; padding: 8px;" id="printReceiver"></td>
                 </tr>
                 <tr>
-                    <td style="border: 1px solid #ccc; padding: 10px; background: #f5f5f5; font-weight: bold;">5. 부서 확인</td>
-                    <td style="border: 1px solid #ccc; padding: 10px;" id="printDept">부서: 유초등부 | 성명: 이석희 (서명)</td>
+                    <td style="border: 1px solid #ccc; padding: 8px; background: #f5f5f5; font-weight: bold;">5. 부서 확인</td>
+                    <td style="border: 1px solid #ccc; padding: 8px;" id="printDept"></td>
                 </tr>
             </table>
 
-            <div style="margin-bottom: 20px;">
-                <h3 style="font-size: 15px; font-weight: bold; margin-bottom: 10px; border-bottom: 1px solid #ddd; padding-bottom: 5px;">6. 청구 내역</h3>
-                <ul id="printDescList" style="margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.6;"></ul>
+            <div style="margin-bottom: 16px;">
+                <h3 style="font-size: 14px; font-weight: bold; margin: 0 0 8px 0; border-bottom: 1px solid #ddd; padding-bottom: 4px;">6. 청구 내역</h3>
+                <ul id="printDescList" style="margin: 0; padding-left: 20px; font-size: 12.5px; line-height: 1.5;"></ul>
             </div>
 
             <div>
-                <h3 style="font-size: 15px; font-weight: bold; margin-bottom: 10px; border-bottom: 1px solid #ddd; padding-bottom: 5px;">영수증 증빙</h3>
-                <div id="printReceipts" style="display: flex; flex-wrap: wrap; gap: 12px;"></div>
+                <h3 style="font-size: 14px; font-weight: bold; margin: 0 0 10px 0; border-bottom: 1px solid #ddd; padding-bottom: 4px;">영수증 증빙 (1~9)</h3>
+                <div id="printReceiptsPage1" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start;"></div>
             </div>
+        </div>
+    </div>
 
-            <p style="text-align: center; margin-top: 30px; font-weight: bold; font-size: 15px;">상기 금액을 정히 청구 합니다.</p>
+    <!-- 숨겨진 PDF 렌더링 템플릿 (페이지 2+: 영수증 10번 이후) -->
+    <div style="position: absolute; left: -9999px; top: 0; width: 760px; background: white; padding: 32px; box-sizing: border-box;" id="pdfTemplatePage2">
+        <div style="font-family: 'Malgun Gothic', sans-serif; color: #111; width: 100%;">
+            <h3 style="font-size: 15px; font-weight: bold; margin: 0 0 12px 0; border-bottom: 1px solid #ddd; padding-bottom: 6px;">영수증 증빙 (10번 이후)</h3>
+            <div id="printReceiptsPage2" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start;"></div>
+            <p style="text-align: center; margin-top: 28px; font-weight: bold; font-size: 14px;">상기 금액을 정히 청구 합니다.</p>
         </div>
     </div>
 
@@ -195,7 +201,7 @@
                 localStorage.setItem('church_expense_items', JSON.stringify(items));
             } catch (e) {
                 console.error("Storage error:", e);
-                alert("브라우저 저장 공간(LocalStorage)이 가득 찼습니다! 연말 정산 PDF를 다운로드하신 후 [모든 내역 초기화하기]를 진행해 주세요.");
+                alert("브라우저 저장 공간(LocalStorage)이 가득 찼습니다! 청구서 PDF를 다운로드하신 후 [모든 내역 초기화하기]를 진행해 주세요.");
             }
         }
 
@@ -261,7 +267,7 @@
                             <span style="font-size: 13px; color: #6b7280;">€</span>
                             <input type="number" step="0.01" placeholder="금액" value="${item.amount}" oninput="updateItem(${index}, 'amount', this.value)">
                         </div>
-                        ${item.image ? `<div style="margin-top: 8px;"><img src="${item.image}" style="height: 100px; border-radius: 8px; border: 1px solid #e5e7eb; object-fit: cover;"></div>` : ''}
+                        ${item.image ? `<div style="margin-top: 8px;"><img src="${item.image}" style="max-height: 110px; width: auto; border-radius: 8px; border: 1px solid #e5e7eb;"></div>` : ''}
                     </div>
                 `;
                 container.appendChild(div);
@@ -270,6 +276,7 @@
             document.getElementById('totalAmountDisplay').innerText = `€ ${total.toFixed(2)}`;
         }
 
+        // 저장 용량과 PDF 용량을 함께 줄이기 위해 최대 너비 450px, 품질 0.55로 압축
         function compressImage(file) {
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
@@ -279,7 +286,7 @@
                         const canvas = document.createElement('canvas');
                         let width = img.width;
                         let height = img.height;
-                        const maxWidth = 500;
+                        const maxWidth = 450;
                         if (width > maxWidth) {
                             height = Math.round((height * maxWidth) / width);
                             width = maxWidth;
@@ -288,7 +295,7 @@
                         canvas.height = height;
                         const ctx = canvas.getContext('2d');
                         ctx.drawImage(img, 0, 0, width, height);
-                        resolve(canvas.toDataURL('image/jpeg', 0.6));
+                        resolve(canvas.toDataURL('image/jpeg', 0.55));
                     };
                     img.onerror = function (err) { reject(err); };
                     img.src = e.target.result;
@@ -325,7 +332,6 @@
                     
                     const text = result.data.text;
                     const lowerText = text.toLowerCase();
-                    console.log("OCR 추출 텍스트:", text);
 
                     let detectedAmount = 0.00;
                     const lines = text.split('\n');
@@ -418,11 +424,28 @@
             }
         }
 
+        // 영수증 카드 HTML 생성: height: auto 및 object-fit: contain으로 원본 비율 유지
+        function createReceiptCardHTML(item, idx) {
+            return `
+                <div style="width: 220px; margin-bottom: 10px; box-sizing: border-box;">
+                    <p style="font-size: 11px; margin: 0 0 4px 0; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">[영수증 ${idx + 1}] ${item.desc} (€ ${Number(item.amount).toFixed(2)})</p>
+                    <div style="width: 100%; height: 150px; display: flex; align-items: center; justify-content: center; background: #fafafa; border: 1px solid #ddd; border-radius: 6px; overflow: hidden;">
+                        <img src="${item.image}" style="max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block;">
+                    </div>
+                </div>
+            `;
+        }
+
         async function generatePDF() {
             if (items.length === 0) {
                 alert("적어도 하나 이상의 영수증을 업로드해주세요!");
                 return;
             }
+
+            const btn = document.getElementById('pdfBtn');
+            const originalBtnText = btn.innerText;
+            btn.innerText = "PDF 생성 중입니다...";
+            btn.disabled = true;
 
             const year = document.getElementById('claimYear').value;
             const month = document.getElementById('claimMonth').value;
@@ -463,26 +486,35 @@
                 }
             }
 
-            const receiptContainer = document.getElementById('printReceipts');
-            receiptContainer.innerHTML = '';
-            items.forEach((item, idx) => {
+            // 페이지 1에는 영수증 1~9(index 0~8), 페이지 2에는 영수증 10번 이후(index 9~) 배치
+            const page1Container = document.getElementById('printReceiptsPage1');
+            const page2Container = document.getElementById('printReceiptsPage2');
+            page1Container.innerHTML = '';
+            page2Container.innerHTML = '';
+
+            const page1Items = items.slice(0, 9);
+            const page2Items = items.slice(9);
+
+            page1Items.forEach((item, idx) => {
                 if (item.image) {
-                    const div = document.createElement('div');
-                    div.style.width = "220px";
-                    div.style.marginBottom = "15px";
-                    div.innerHTML = `
-                        <p style="font-size: 11px; margin: 0 0 4px 0; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">[영수증 ${idx+1}] ${item.desc} (€ ${Number(item.amount).toFixed(2)})</p>
-                        <img src="${item.image}" style="width: 100%; height: 160px; object-fit: contain; background: #fafafa; border: 1px solid #ddd; border-radius: 6px;">
-                    `;
-                    receiptContainer.appendChild(div);
+                    page1Container.innerHTML += createReceiptCardHTML(item, idx);
                 }
             });
 
-            const element = document.getElementById('pdfTemplate');
-            element.style.left = '0';
+            page2Items.forEach((item, idx) => {
+                if (item.image) {
+                    page2Container.innerHTML += createReceiptCardHTML(item, idx + 9);
+                }
+            });
+
+            const page1El = document.getElementById('pdfTemplatePage1');
+            const page2El = document.getElementById('pdfTemplatePage2');
+            page1El.style.left = '0';
+            if (page2Items.length > 0) {
+                page2El.style.left = '0';
+            }
 
             try {
-                // [완벽한 안전장치 적용] 구조분해 할당 오류를 원천 차단하고 window.jspdf 전역 객체 직접 참조
                 let jsPDFLib = null;
                 if (window.jspdf && window.jspdf.jsPDF) {
                     jsPDFLib = window.jspdf.jsPDF;
@@ -491,24 +523,39 @@
                 }
 
                 if (!jsPDFLib) {
-                    alert("PDF 생성 라이브러리가 아직 로드되지 않았습니다. 잠시 후 다시 시도해 주세요.");
-                    element.style.left = '-9999px';
+                    alert("PDF 생성 라이브러리가 아직 로드되지 않았습니다. 새로고침 후 다시 시도해 주세요.");
                     return;
                 }
 
-                const canvas = await html2canvas(element, { scale: 2, useCORS: true });
-                const imgData = canvas.toDataURL('image/png');
-                
                 const pdf = new jsPDFLib('p', 'mm', 'a4');
                 const pdfWidth = pdf.internal.pageSize.getWidth();
-                const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+                const pageHeight = pdf.internal.pageSize.getHeight();
+                const margin = 6;
+                const usableWidth = pdfWidth - margin * 2;
 
-                pdf.addImage(imgData, 'PNG', 0, 10, pdfWidth, pdfHeight);
+                // 페이지 1 렌더링 및 JPEG 고압축 삽입으로 용량 절감
+                const canvas1 = await html2canvas(page1El, { scale: 1.3, useCORS: true, backgroundColor: '#ffffff' });
+                const imgData1 = canvas1.toDataURL('image/jpeg', 0.55);
+                const imgHeight1 = (canvas1.height * usableWidth) / canvas1.width;
+                pdf.addImage(imgData1, 'JPEG', margin, margin, usableWidth, Math.min(imgHeight1, pageHeight - margin * 2));
+
+                // 영수증 10번 이상일 경우 페이지 2 추가
+                if (page2Items.length > 0) {
+                    pdf.addPage();
+                    const canvas2 = await html2canvas(page2El, { scale: 1.3, useCORS: true, backgroundColor: '#ffffff' });
+                    const imgData2 = canvas2.toDataURL('image/jpeg', 0.55);
+                    const imgHeight2 = (canvas2.height * usableWidth) / canvas2.width;
+                    pdf.addImage(imgData2, 'JPEG', margin, margin, usableWidth, Math.min(imgHeight2, pageHeight - margin * 2));
+                }
+
                 pdf.save(`재정지출청구서_${year}_${month}_유초등부.pdf`);
             } catch (err) {
                 alert("PDF 생성 중 오류가 발생했습니다: " + err);
             } finally {
-                element.style.left = '-9999px';
+                page1El.style.left = '-9999px';
+                page2El.style.left = '-9999px';
+                btn.innerText = originalBtnText;
+                btn.disabled = false;
             }
         }
     </script>
