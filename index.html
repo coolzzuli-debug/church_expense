@@ -52,7 +52,7 @@
     <div class="container">
         <div class="card" style="text-align: center;">
             <h1>교회 스마트 재정 청구서</h1>
-            <p class="subtitle">고정 항목 선택 · 영수증 OCR · 터치 서명 · PDF 생성</p>
+            <p class="subtitle">벡터 한글 텍스트 + 고화질 영수증 PDF 생성</p>
         </div>
 
         <div class="grid-space">
@@ -150,6 +150,8 @@
         } catch (e) {
             items = [];
         }
+
+        let cachedKoreanFont = null;
 
         let sigCanvas = null;
         let sigCtx = null;
@@ -418,7 +420,7 @@
                             const canvas = document.createElement('canvas');
                             let width = img.width || 800;
                             let height = img.height || 1000;
-                            const maxWidth = 1000;
+                            const maxWidth = 1100;
                             if (width > maxWidth) {
                                 height = Math.round((height * maxWidth) / width);
                                 width = maxWidth;
@@ -427,7 +429,7 @@
                             canvas.height = height;
                             const ctx = canvas.getContext('2d');
                             ctx.drawImage(img, 0, 0, width, height);
-                            resolve(canvas.toDataURL('image/jpeg', 0.8));
+                            resolve(canvas.toDataURL('image/jpeg', 0.85));
                         } catch (err) {
                             resolve(e.target.result || "");
                         }
@@ -559,6 +561,38 @@
             }
         }
 
+        async function getKoreanFontBase64() {
+            if (cachedKoreanFont) return cachedKoreanFont;
+            const urls = [
+                'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notosanskr/static/NotoSansKR-Regular.ttf',
+                'https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/static/NotoSansKR-Regular.ttf'
+            ];
+            for (const url of urls) {
+                try {
+                    const res = await fetch(url);
+                    if (!res.ok) continue;
+                    const buf = await res.arrayBuffer();
+                    const bytes = new Uint8Array(buf);
+                    let bin = '';
+                    const step = 0x8000;
+                    for (let i = 0; i < bytes.length; i += step) {
+                        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+                    }
+                    cachedKoreanFont = btoa(bin);
+                    return cachedKoreanFont;
+                } catch (e) {}
+            }
+            return null;
+        }
+
+        // 얇은 벡터 글씨를 보완하기 위해 살짝 겹쳐 찍는 헬퍼
+        function drawVectorText(pdf, text, x, y, options = {}, thicken = true) {
+            pdf.text(text, x, y, options);
+            if (thicken) {
+                pdf.text(text, x + 0.12, y, options);
+            }
+        }
+
         function getImageDimensions(src) {
             return new Promise((resolve) => {
                 const img = new Image();
@@ -566,6 +600,34 @@
                 img.onerror = () => resolve({ width: 100, height: 100 });
                 img.src = src;
             });
+        }
+
+        async function drawReceiptCard(pdf, item, idx, x, y, boxW, boxH, fontName) {
+            pdf.setFont(fontName, 'normal');
+            pdf.setFontSize(8.5);
+            pdf.setTextColor(35, 35, 35);
+            const label = `[영수증 ${idx + 1}] ${item.desc} (€ ${(parseFloat(item.amount) || 0).toFixed(2)})`;
+            drawVectorText(pdf, label, x, y + 3.5, { maxWidth: boxW }, true);
+
+            const frameY = y + 5;
+            const frameH = boxH - 5;
+            pdf.setDrawColor(210, 210, 210);
+            pdf.setFillColor(250, 250, 250);
+            pdf.rect(x, frameY, boxW, frameH, 'FD');
+
+            if (item.image) {
+                const dim = await getImageDimensions(item.image);
+                const pad = 1.5;
+                const availW = boxW - pad * 2;
+                const availH = frameH - pad * 2;
+                const ratio = Math.min(availW / dim.width, availH / dim.height);
+                const drawW = dim.width * ratio;
+                const drawH = dim.height * ratio;
+                const drawX = x + (boxW - drawW) / 2;
+                const drawY = frameY + (frameH - drawH) / 2;
+                const fmt = item.image.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+                pdf.addImage(item.image, fmt, drawX, drawY, drawW, drawH, undefined, 'FAST');
+            }
         }
 
         async function generatePDF() {
@@ -577,7 +639,7 @@
             const btn = document.getElementById('pdfBtn');
             const origText = btn ? btn.innerText : "";
             if (btn) {
-                btn.innerText = "PDF 생성 중...";
+                btn.innerText = "한글 벡터 PDF 생성 중...";
                 btn.disabled = true;
             }
 
@@ -589,6 +651,17 @@
                 }
 
                 const pdf = new jsPDFConstructor('p', 'mm', 'a4');
+                const fontB64 = await getKoreanFontBase64();
+                let fontName = 'helvetica';
+                if (fontB64) {
+                    pdf.addFileToVFS('NotoSansKR.ttf', fontB64);
+                    pdf.addFont('NotoSansKR.ttf', 'NotoKR', 'normal');
+                    fontName = 'NotoKR';
+                } else {
+                    alert("한글 폰트 파일을 불러오지 못해 일부 한글이 깨질 수 있습니다. 네트워크 상태를 확인해 주세요.");
+                }
+                pdf.setFont(fontName, 'normal');
+
                 const year = document.getElementById('claimYear').value || "2026";
                 const month = document.getElementById('claimMonth').value || "11월";
                 const day = document.getElementById('claimDay').value || "29";
@@ -603,123 +676,163 @@
                 const pageW = 210;
                 const margin = 12;
                 const contentW = pageW - margin * 2;
-                let y = 16;
+                let curY = 14;
 
-                pdf.setFontSize(16);
-                pdf.text("Expense Claim / 재정 지출 청구서", pageW / 2, y, { align: 'center' });
-                y += 8;
+                pdf.setFont(fontName, 'normal');
+                pdf.setFontSize(18);
+                pdf.setTextColor(17, 17, 17);
+                drawVectorText(pdf, '재정 지출 청구서', pageW / 2, curY, { align: 'center' }, true);
+                curY += 4;
+                pdf.setDrawColor(50, 50, 50);
+                pdf.setLineWidth(0.5);
+                pdf.line(margin, curY, pageW - margin, curY);
+                curY += 5;
 
                 const rows = [
-                    ["1. Date / 청구일자", `${year} - ${month} - ${day}`],
-                    ["2. Total / 청구금액", `EUR ${total.toFixed(2)}`],
-                    ["3. Subject / 항목", subject],
-                    ["4. Recipient / IBAN", `${receiver} | ${iban}`],
-                    ["5. Dept / Manager", `${dept} | ${manager}`]
+                    ['1. 청구 일자', `${year}년 ${month} ${day}일`],
+                    ['2. 청구 금액', `€ ${total.toFixed(2)}`],
+                    ['3. 청구 항목', subject],
+                    ['4. 수취인 및 IBAN', `이름: ${receiver},  IBAN: ${iban}`],
+                    ['5. 부서 확인', `부서: ${dept}  |  성명: ${manager}`]
                 ];
 
-                pdf.setFontSize(10);
-                rows.forEach((r) => {
-                    pdf.rect(margin, y, 48, 8);
-                    pdf.rect(margin + 48, y, contentW - 48, 8);
-                    pdf.text(r[0], margin + 2, y + 5.3);
-                    pdf.text(r[1], margin + 50, y + 5.3);
-                    y += 8;
-                });
+                const col1W = 44;
+                const col2W = contentW - col1W;
+                const rowH = 8.5;
+                pdf.setLineWidth(0.2);
 
-                const sigData = (hasSig && sigCanvas) ? sigCanvas.toDataURL('image/png') : savedSigData;
-                if (sigData) {
-                    const sigDim = await getImageDimensions(sigData);
-                    const ratio = Math.min(26 / sigDim.width, 7 / sigDim.height);
-                    pdf.addImage(sigData, 'PNG', pageW - margin - 28, y - 7.5, sigDim.width * ratio, sigDim.height * ratio);
+                for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+                    const row = rows[rIdx];
+                    pdf.setFillColor(245, 245, 245);
+                    pdf.setDrawColor(190, 190, 190);
+                    pdf.rect(margin, curY, col1W, rowH, 'FD');
+                    pdf.setFillColor(255, 255, 255);
+                    pdf.rect(margin + col1W, curY, col2W, rowH, 'FD');
+
+                    pdf.setFont(fontName, 'normal');
+                    pdf.setFontSize(9.5);
+                    pdf.setTextColor(30, 30, 30);
+                    drawVectorText(pdf, row[0], margin + 3, curY + 5.6, {}, true);
+
+                    if (rIdx === 1) {
+                        pdf.setTextColor(217, 119, 6);
+                    } else {
+                        pdf.setTextColor(25, 25, 25);
+                    }
+                    drawVectorText(pdf, row[1], margin + col1W + 3, curY + 5.6, {}, true);
+
+                    if (rIdx === 4) {
+                        const textW = pdf.getTextWidth(row[1]);
+                        const sigData = (hasSig && sigCanvas) ? sigCanvas.toDataURL('image/png') : savedSigData;
+                        if (sigData) {
+                            const sigDim = await getImageDimensions(sigData);
+                            const ratio = Math.min(24 / sigDim.width, 6.8 / sigDim.height);
+                            const drawSigW = sigDim.width * ratio;
+                            const drawSigH = sigDim.height * ratio;
+                            const sigX = margin + col1W + 3 + textW + 2.5;
+                            const sigY = curY + (rowH - drawSigH) / 2;
+                            pdf.addImage(sigData, 'PNG', sigX, sigY, drawSigW, drawSigH, undefined, 'FAST');
+                        } else {
+                            pdf.setTextColor(90, 90, 90);
+                            drawVectorText(pdf, '(서명)', margin + col1W + 3 + textW + 2.5, curY + 5.6, {}, false);
+                        }
+                    }
+
+                    curY += rowH;
                 }
 
-                y += 8;
-                pdf.setFontSize(11);
-                pdf.text("6. Summary / 청구 내역", margin, y);
-                y += 5;
+                curY += 6;
+
+                pdf.setFont(fontName, 'normal');
+                pdf.setFontSize(10.5);
+                pdf.setTextColor(20, 20, 20);
+                drawVectorText(pdf, '6. 청구 내역', margin, curY, {}, true);
+                curY += 2;
+                pdf.setDrawColor(210, 210, 210);
+                pdf.line(margin, curY, pageW - margin, curY);
+                curY += 4.5;
 
                 const grouped = {};
                 categories.forEach(c => { grouped[c] = 0; });
                 items.forEach(it => {
-                    const k = it.desc || "기타 물품";
+                    const k = (it.desc || "기타 물품").trim();
                     grouped[k] = (grouped[k] || 0) + (parseFloat(it.amount) || 0);
                 });
 
                 pdf.setFontSize(9.5);
-                Object.entries(grouped).forEach(([catName, sumVal]) => {
+                for (const [catName, sumVal] of Object.entries(grouped)) {
                     if (sumVal > 0) {
-                        pdf.text(`- ${catName}: EUR ${sumVal.toFixed(2)}`, margin + 2, y);
-                        y += 4.8;
+                        drawVectorText(pdf, `•  ${catName} - € ${sumVal.toFixed(2)}`, margin + 3, curY, {}, true);
+                        curY += 4.8;
                     }
-                });
+                }
 
-                y += 4;
-                pdf.setFontSize(11);
-                pdf.text("Receipts / 영수증 증빙 (1~9)", margin, y);
-                y += 4;
+                curY += 4;
+
+                pdf.setFontSize(10.5);
+                drawVectorText(pdf, '영수증 증빙 (1~9)', margin, curY, {}, true);
+                curY += 2;
+                pdf.line(margin, curY, pageW - margin, curY);
+                curY += 3;
 
                 const cols = 3;
                 const gapX = 4;
-                const gapY = 4;
+                const gapY = 3;
                 const cardW = (contentW - gapX * (cols - 1)) / cols;
-                const cardH = 52;
+                const availPage1H = 285 - curY;
+                const cardH = Math.min(54, Math.floor((availPage1H - gapY * 2) / 3));
 
                 const page1Items = items.slice(0, 9);
                 for (let i = 0; i < page1Items.length; i++) {
-                    const item = page1Items[i];
                     const c = i % cols;
                     const r = Math.floor(i / cols);
-                    const cx = margin + c * (cardW + gapX);
-                    const cy = y + r * (cardH + gapY);
-
-                    pdf.setFontSize(8);
-                    pdf.text(`#${i + 1} ${item.desc} (EUR ${(parseFloat(item.amount) || 0).toFixed(2)})`, cx, cy + 3.5);
-                    pdf.rect(cx, cy + 5, cardW, cardH - 5);
-
-                    if (item.image) {
-                        const dim = await getImageDimensions(item.image);
-                        const ratio = Math.min((cardW - 3) / dim.width, (cardH - 8) / dim.height);
-                        const dw = dim.width * ratio;
-                        const dh = dim.height * ratio;
-                        const fmt = item.image.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-                        pdf.addImage(item.image, fmt, cx + (cardW - dw) / 2, cy + 5 + (cardH - 5 - dh) / 2, dw, dh);
-                    }
+                    const x = margin + c * (cardW + gapX);
+                    const y = curY + r * (cardH + gapY);
+                    await drawReceiptCard(pdf, page1Items[i], i, x, y, cardW, cardH, fontName);
                 }
 
                 const restItems = items.slice(9);
                 if (restItems.length > 0) {
                     const perPage = 9;
-                    const pages = Math.ceil(restItems.length / perPage);
-                    for (let p = 0; p < pages; p++) {
+                    const totalExtraPages = Math.ceil(restItems.length / perPage);
+
+                    for (let p = 0; p < totalExtraPages; p++) {
                         pdf.addPage();
-                        let py = 16;
+                        pdf.setFont(fontName, 'normal');
+                        let pCurY = 15;
+
+                        const startNum = 10 + p * perPage;
+                        const endNum = Math.min(items.length, startNum + perPage - 1);
                         pdf.setFontSize(11);
-                        pdf.text(`Receipts / 영수증 증빙 (${10 + p * perPage}~)`, margin, py);
-                        py += 6;
+                        pdf.setTextColor(20, 20, 20);
+                        drawVectorText(pdf, `영수증 증빙 (${startNum}~${endNum})`, margin, pCurY, {}, true);
+                        pCurY += 2.5;
+                        pdf.setDrawColor(210, 210, 210);
+                        pdf.line(margin, pCurY, pageW - margin, pCurY);
+                        pCurY += 4;
 
                         const chunk = restItems.slice(p * perPage, (p + 1) * perPage);
+                        const extraCardH = 74;
                         for (let i = 0; i < chunk.length; i++) {
-                            const item = chunk[i];
-                            const globalIdx = 9 + p * perPage + i;
                             const c = i % cols;
                             const r = Math.floor(i / cols);
-                            const cx = margin + c * (cardW + gapX);
-                            const cy = py + r * (cardH + gapY + 12);
+                            const x = margin + c * (cardW + gapX);
+                            const y = pCurY + r * (extraCardH + 4);
+                            await drawReceiptCard(pdf, chunk[i], 9 + p * perPage + i, x, y, cardW, extraCardH, fontName);
+                        }
 
-                            pdf.setFontSize(8);
-                            pdf.text(`#${globalIdx + 1} ${item.desc} (EUR ${(parseFloat(item.amount) || 0).toFixed(2)})`, cx, cy + 3.5);
-                            pdf.rect(cx, cy + 5, cardW, cardH + 6);
-
-                            if (item.image) {
-                                const dim = await getImageDimensions(item.image);
-                                const ratio = Math.min((cardW - 3) / dim.width, (cardH + 3) / dim.height);
-                                const dw = dim.width * ratio;
-                                const dh = dim.height * ratio;
-                                const fmt = item.image.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-                                pdf.addImage(item.image, fmt, cx + (cardW - dw) / 2, cy + 5 + (cardH + 6 - dh) / 2, dw, dh);
-                            }
+                        if (p === totalExtraPages - 1) {
+                            const rowsUsed = Math.ceil(chunk.length / cols);
+                            const footerY = Math.min(282, pCurY + rowsUsed * (extraCardH + 4) + 10);
+                            pdf.setFontSize(11);
+                            drawVectorText(pdf, '상기 금액을 정히 청구 합니다.', pageW / 2, footerY, { align: 'center' }, true);
                         }
                     }
+                } else {
+                    const rowsUsed = Math.ceil(page1Items.length / cols);
+                    const footerY = Math.min(286, curY + rowsUsed * (cardH + gapY) + 7);
+                    pdf.setFontSize(10.5);
+                    drawVectorText(pdf, '상기 금액을 정히 청구 합니다.', pageW / 2, footerY, { align: 'center' }, true);
                 }
 
                 pdf.save(`재정지출청구서_${year}_${month}_유초등부.pdf`);
