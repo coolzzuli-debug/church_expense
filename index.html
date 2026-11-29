@@ -35,7 +35,8 @@
         .item-card { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; margin-bottom: 10px; position: relative; }
         .delete-btn { color: #ef4444; font-size: 12px; background: none; border: none; cursor: pointer; float: right; }
         .sig-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-        #signaturePad { width: 100%; height: 120px; background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; touch-action: none; -webkit-user-select: none; user-select: none; display: block; cursor: crosshair; }
+        .sig-wrap { width: 100%; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+        #signaturePad { width: 100%; min-width: 280px; height: 125px; background-color: #ffffff; border: 1.5px solid #94a3b8; border-radius: 10px; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; display: block; box-sizing: border-box; }
     </style>
 </head>
 <body>
@@ -119,12 +120,12 @@
                     </div>
 
                     <!-- 터치/마우스 서명 패드 -->
-                    <div style="margin-top: 4px;">
+                    <div class="sig-wrap" style="margin-top: 4px;">
                         <div class="sig-header">
-                            <label style="margin: 0;">부서장 서명 (손가락이나 마우스로 사인)</label>
+                            <label style="margin: 0;">부서장 서명 (손가락으로 사인)</label>
                             <button type="button" onclick="clearSignature()" class="btn-secondary">서명 지우기</button>
                         </div>
-                        <canvas id="signaturePad" width="520" height="120"></canvas>
+                        <canvas id="signaturePad" width="520" height="125"></canvas>
                     </div>
                 </div>
             </div>
@@ -175,16 +176,36 @@
             if (!sigCanvas) return;
             sigCtx = sigCanvas.getContext('2d');
 
-            const rect = sigCanvas.getBoundingClientRect();
-            const cssW = rect.width > 0 ? rect.width : 520;
-            const cssH = rect.height > 0 ? rect.height : 120;
-            sigCanvas.width = Math.round(cssW);
-            sigCanvas.height = Math.round(cssH);
+            const applyCanvasSize = () => {
+                const rect = sigCanvas.getBoundingClientRect();
+                const w = rect.width >= 200 ? Math.round(rect.width) : 520;
+                const h = rect.height >= 60 ? Math.round(rect.height) : 125;
+                if (sigCanvas.width !== w || sigCanvas.height !== h) {
+                    const snapshot = hasSignature ? sigCanvas.toDataURL('image/png') : savedSignatureDataUrl;
+                    sigCanvas.width = w;
+                    sigCanvas.height = h;
+                    sigCtx.strokeStyle = '#111827';
+                    sigCtx.lineWidth = 3;
+                    sigCtx.lineCap = 'round';
+                    sigCtx.lineJoin = 'round';
+                    if (snapshot) {
+                        const img = new Image();
+                        img.onload = () => {
+                            sigCtx.drawImage(img, 0, 0, w, h);
+                            hasSignature = true;
+                        };
+                        img.src = snapshot;
+                    }
+                } else {
+                    sigCtx.strokeStyle = '#111827';
+                    sigCtx.lineWidth = 3;
+                    sigCtx.lineCap = 'round';
+                    sigCtx.lineJoin = 'round';
+                }
+            };
 
-            sigCtx.strokeStyle = '#111827';
-            sigCtx.lineWidth = 2.5;
-            sigCtx.lineCap = 'round';
-            sigCtx.lineJoin = 'round';
+            applyCanvasSize();
+            setTimeout(applyCanvasSize, 150);
 
             if (savedSignatureDataUrl) {
                 const img = new Image();
@@ -196,6 +217,7 @@
             }
 
             const getCanvasPoint = (clientX, clientY) => {
+                applyCanvasSize();
                 const r = sigCanvas.getBoundingClientRect();
                 const scaleX = sigCanvas.width / (r.width || 1);
                 const scaleY = sigCanvas.height / (r.height || 1);
@@ -207,6 +229,12 @@
 
             const beginStroke = (x, y) => {
                 isDrawing = true;
+                hasSignature = true;
+                sigCtx.beginPath();
+                sigCtx.moveTo(x, y);
+                sigCtx.arc(x, y, 1.5, 0, Math.PI * 2);
+                sigCtx.fillStyle = '#111827';
+                sigCtx.fill();
                 sigCtx.beginPath();
                 sigCtx.moveTo(x, y);
             };
@@ -215,7 +243,6 @@
                 if (!isDrawing) return;
                 sigCtx.lineTo(x, y);
                 sigCtx.stroke();
-                hasSignature = true;
             };
 
             const finishStroke = () => {
@@ -232,33 +259,31 @@
                 }
             };
 
-            // 터치 이벤트 (모바일/태블릿)
             sigCanvas.addEventListener('touchstart', (e) => {
+                e.preventDefault();
                 if (e.touches && e.touches.length > 0) {
-                    e.preventDefault();
                     const pt = getCanvasPoint(e.touches[0].clientX, e.touches[0].clientY);
                     beginStroke(pt.x, pt.y);
                 }
             }, { passive: false });
 
             sigCanvas.addEventListener('touchmove', (e) => {
-                if (!isDrawing || !e.touches || e.touches.length === 0) return;
                 e.preventDefault();
+                if (!isDrawing || !e.touches || e.touches.length === 0) return;
                 const pt = getCanvasPoint(e.touches[0].clientX, e.touches[0].clientY);
                 drawStroke(pt.x, pt.y);
             }, { passive: false });
 
             sigCanvas.addEventListener('touchend', (e) => {
-                if (!isDrawing) return;
                 e.preventDefault();
                 finishStroke();
             }, { passive: false });
 
-            sigCanvas.addEventListener('touchcancel', () => {
+            sigCanvas.addEventListener('touchcancel', (e) => {
+                e.preventDefault();
                 finishStroke();
-            });
+            }, { passive: false });
 
-            // 마우스 이벤트 (데스크톱)
             sigCanvas.addEventListener('mousedown', (e) => {
                 if (e.button !== 0) return;
                 const pt = getCanvasPoint(e.clientX, e.clientY);
@@ -314,4 +339,518 @@
                 if(info.year) document.getElementById('claimYear').value = info.year;
                 if(info.month) document.getElementById('claimMonth').value = info.month;
                 if(info.day) document.getElementById('claimDay').value = info.day;
-                if(info
+                if(info.subject) document.getElementById('claimSubject').value = info.subject;
+                if(info.receiver) document.getElementById('receiverName').value = info.receiver;
+                if(info.iban) document.getElementById('ibanNumber').value = info.iban;
+                if(info.dept) document.getElementById('deptName').value = info.dept;
+                if(info.manager) document.getElementById('managerName').value = info.manager;
+            }
+        }
+
+        function renderItems() {
+            const container = document.getElementById('expenseList');
+            container.innerHTML = '';
+            let total = 0;
+
+            if (items.length === 0) {
+                container.innerHTML = `<div style="text-align: center; padding: 24px; color: #9ca3af; font-size: 12px; border: 1px dashed #e5e7eb; border-radius: 10px;">등록된 영수증이 없습니다. 위 버튼을 눌러 영수증을 추가해주세요.</div>`;
+                document.getElementById('totalAmountDisplay').innerText = `€ 0.00`;
+                return;
+            }
+
+            items.forEach((item, index) => {
+                total += Number(item.amount) || 0;
+                const div = document.createElement('div');
+                div.className = "item-card";
+                
+                let optionsHTML = '';
+                categories.forEach(cat => {
+                    const selected = (item.desc === cat) ? 'selected' : '';
+                    optionsHTML += `<option value="${cat}" ${selected}>${cat}</option>`;
+                });
+
+                div.innerHTML = `
+                    <button onclick="removeItem(${index})" class="delete-btn">삭제</button>
+                    <span style="font-size: 11px; font-weight: 600; color: #4f46e5;">지출 항목 #${index + 1}</span>
+                    <div style="margin-top: 8px;" class="grid-space">
+                        <select onchange="updateItem(${index}, 'desc', this.value)">
+                            ${optionsHTML}
+                        </select>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <span style="font-size: 13px; color: #6b7280;">€</span>
+                            <input type="number" step="0.01" placeholder="금액" value="${item.amount}" oninput="updateItem(${index}, 'amount', this.value)">
+                        </div>
+                        ${item.image ? `<div style="margin-top: 8px;"><img src="${item.image}" style="max-height: 110px; width: auto; border-radius: 8px; border: 1px solid #e5e7eb;"></div>` : ''}
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+
+            document.getElementById('totalAmountDisplay').innerText = `€ ${total.toFixed(2)}`;
+        }
+
+        function compressImage(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    const img = new Image();
+                    img.onload = function () {
+                        const canvas = document.createElement('canvas');
+                        let width = img.width;
+                        let height = img.height;
+                        const maxWidth = 1200;
+                        if (width > maxWidth) {
+                            height = Math.round((height * maxWidth) / width);
+                            width = maxWidth;
+                        }
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+                        resolve(canvas.toDataURL('image/jpeg', 0.85));
+                    };
+                    img.onerror = function (err) { reject(err); };
+                    img.src = e.target.result;
+                };
+                reader.onerror = function (err) { reject(err); };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function handleReceiptUpload(event) {
+            const files = event.target.files;
+            if (!files || files.length === 0) return;
+
+            const statusEl = document.getElementById('ocrStatus');
+            statusEl.style.display = 'block';
+
+            for (let file of files) {
+                let compressedImageSrc = "";
+                try {
+                    statusEl.innerText = "📷 영수증 이미지 고화질 최적화 중...";
+                    compressedImageSrc = await compressImage(file);
+
+                    statusEl.innerText = "🔍 영수증 최종 금액 정밀 분석 중...";
+
+                    const ocrPromise = Tesseract.recognize(compressedImageSrc, 'eng+nld+kor', {
+                        logger: m => console.log(m)
+                    });
+                    
+                    const timeoutPromise = new Promise((_, reject) => 
+                        setTimeout(() => reject(new Error('OCR Timeout')), 15000)
+                    );
+
+                    const result = await Promise.race([ocrPromise, timeoutPromise]);
+                    
+                    const text = result.data.text;
+                    const lowerText = text.toLowerCase();
+
+                    let detectedAmount = 0.00;
+                    const lines = text.split('\n');
+                    
+                    for (let i = lines.length - 1; i >= 0; i--) {
+                        let line = lines[i].toLowerCase();
+                        if (line.includes('btw') || line.includes('over 9%') || line.includes('over 21%')) {
+                            continue;
+                        }
+
+                        if ((line.includes('totaal') && !line.includes('sub')) || line.includes('pinnen') || line.includes('betaald') || line.includes('american express') || line.includes('bedrag')) {
+                            for (let j = i; j <= Math.min(i + 2, lines.length - 1); j++) {
+                                let priceMatch = lines[j].match(/\d+[.,]\d{2}/g);
+                                if (priceMatch) {
+                                    let val = parseFloat(priceMatch[priceMatch.length - 1].replace(',', '.'));
+                                    if (val > 0.5) {
+                                        detectedAmount = val;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (detectedAmount > 0) break;
+                        }
+                    }
+
+                    if (detectedAmount === 0.00 || isNaN(detectedAmount)) {
+                        const cleanText = text.split(/btw/i)[0];
+                        const allMatches = cleanText.match(/\d+[.,]\d{2}/g);
+                        if (allMatches && allMatches.length > 0) {
+                            let numbers = allMatches.map(m => parseFloat(m.replace(',', '.')));
+                            detectedAmount = Math.max(...numbers);
+                        }
+                    }
+
+                    let categoryDesc = "기타 물품";
+                    if (lowerText.includes('albert heijn') || lowerText.includes('ah') || lowerText.includes('kruidvat') || lowerText.includes('plus') || lowerText.includes('jumbo') || lowerText.includes('domino') || lowerText.includes('pizza') || lowerText.includes('oreo') || lowerText.includes('snack') || lowerText.includes('mandarijnen') || lowerText.includes('bifi')) {
+                        categoryDesc = "간식비";
+                    } else if (lowerText.includes('action') || lowerText.includes('amazon')) {
+                        categoryDesc = "생일 선물";
+                    } else if (lowerText.includes('lego') || lowerText.includes('toy') || lowerText.includes('spiel') || lowerText.includes('gift') || lowerText.includes('cadeau')) {
+                        categoryDesc = "생일 선물";
+                    } else if (lowerText.includes('sport') || lowerText.includes('dag')) {
+                        categoryDesc = "가을 운동회";
+                    }
+
+                    items.push({
+                        desc: categoryDesc,
+                        amount: detectedAmount,
+                        image: compressedImageSrc
+                    });
+
+                } catch (err) {
+                    console.error("OCR 분석 오류 또는 타임아웃:", err);
+                    items.push({
+                        desc: "기타 물품",
+                        amount: 0.00,
+                        image: compressedImageSrc || ""
+                    });
+                } finally {
+                    saveToStorage();
+                }
+            }
+
+            statusEl.style.display = 'none';
+            const receiptInput = document.getElementById('receiptInput');
+            if (receiptInput) receiptInput.value = '';
+            renderItems();
+        }
+
+        function removeItem(index) {
+            items.splice(index, 1);
+            saveToStorage();
+            renderItems();
+        }
+
+        function updateItem(index, field, value) {
+            items[index][field] = value;
+            saveToStorage();
+            if(field === 'amount') {
+                let total = items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+                document.getElementById('totalAmountDisplay').innerText = `€ ${total.toFixed(2)}`;
+            }
+        }
+
+        function clearAllData() {
+            if(confirm("저장된 모든 내역을 초기화하시겠습니까?")) {
+                items = [];
+                localStorage.removeItem('church_expense_items');
+                renderItems();
+            }
+        }
+
+        async function fetchFontBase64(urls) {
+            for (const url of urls) {
+                try {
+                    const res = await fetch(url);
+                    if (!res.ok) continue;
+                    const buffer = await res.arrayBuffer();
+                    const bytes = new Uint8Array(buffer);
+                    let binary = '';
+                    const chunkSize = 0x8000;
+                    for (let i = 0; i < bytes.length; i += chunkSize) {
+                        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+                    }
+                    return btoa(binary);
+                } catch (e) {
+                    console.warn("Font fetch fallback:", url, e);
+                }
+            }
+            return null;
+        }
+
+        async function loadKoreanFonts() {
+            if (!cachedFontRegular) {
+                cachedFontRegular = await fetchFontBase64([
+                    'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notosanskr/static/NotoSansKR-Regular.ttf',
+                    'https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/static/NotoSansKR-Regular.ttf'
+                ]);
+            }
+            if (!cachedFontMedium) {
+                cachedFontMedium = await fetchFontBase64([
+                    'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notosanskr/static/NotoSansKR-Medium.ttf',
+                    'https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/static/NotoSansKR-Medium.ttf'
+                ]);
+            }
+            return { regular: cachedFontRegular, medium: cachedFontMedium };
+        }
+
+        function getImageDimensions(src) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => resolve({ width: img.naturalWidth || 100, height: img.naturalHeight || 100 });
+                img.onerror = () => resolve({ width: 100, height: 100 });
+                img.src = src;
+            });
+        }
+
+        async function drawReceiptCard(pdf, item, idx, x, y, boxW, boxH, regularFont, mediumFont) {
+            pdf.setFont(regularFont, 'normal');
+            pdf.setFontSize(8.5);
+            pdf.setTextColor(35, 35, 35);
+            const label = `[영수증 ${idx + 1}] ${item.desc} (€ ${Number(item.amount).toFixed(2)})`;
+            pdf.text(label, x, y + 3.5, { maxWidth: boxW });
+
+            const frameY = y + 5;
+            const frameH = boxH - 5;
+            pdf.setDrawColor(210, 210, 210);
+            pdf.setFillColor(250, 250, 250);
+            pdf.rect(x, frameY, boxW, frameH, 'FD');
+
+            if (item.image) {
+                const dim = await getImageDimensions(item.image);
+                const pad = 1.5;
+                const availW = boxW - pad * 2;
+                const availH = frameH - pad * 2;
+                const ratio = Math.min(availW / dim.width, availH / dim.height);
+                const drawW = dim.width * ratio;
+                const drawH = dim.height * ratio;
+                const drawX = x + (boxW - drawW) / 2;
+                const drawY = frameY + (frameH - drawH) / 2;
+
+                const format = item.image.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+                pdf.addImage(item.image, format, drawX, drawY, drawW, drawH, undefined, 'FAST');
+            }
+            pdf.setFont(mediumFont, 'normal');
+        }
+
+        async function generatePDF() {
+            if (items.length === 0) {
+                alert("적어도 하나 이상의 영수증을 업로드해주세요!");
+                return;
+            }
+
+            const btn = document.getElementById('pdfBtn');
+            const originalBtnText = btn.innerText;
+            btn.innerText = "서명 및 PDF 생성 중...";
+            btn.disabled = true;
+
+            try {
+                let jsPDFLib = null;
+                if (window.jspdf && window.jspdf.jsPDF) {
+                    jsPDFLib = window.jspdf.jsPDF;
+                } else if (window.jsPDF) {
+                    jsPDFLib = window.jsPDF;
+                }
+
+                if (!jsPDFLib) {
+                    alert("PDF 생성 라이브러리가 아직 로드되지 않았습니다. 새로고침 후 다시 시도해 주세요.");
+                    return;
+                }
+
+                const pdf = new jsPDFLib('p', 'mm', 'a4');
+                const fonts = await loadKoreanFonts();
+                let regularFont = 'helvetica';
+                let mediumFont = 'helvetica';
+
+                if (fonts.regular) {
+                    pdf.addFileToVFS('NotoSansKR-Regular.ttf', fonts.regular);
+                    pdf.addFont('NotoSansKR-Regular.ttf', 'NotoKRReg', 'normal');
+                    regularFont = 'NotoKRReg';
+                }
+                if (fonts.medium) {
+                    pdf.addFileToVFS('NotoSansKR-Medium.ttf', fonts.medium);
+                    pdf.addFont('NotoSansKR-Medium.ttf', 'NotoKRMed', 'normal');
+                    mediumFont = 'NotoKRMed';
+                } else if (fonts.regular) {
+                    mediumFont = regularFont;
+                }
+
+                pdf.setFont(mediumFont, 'normal');
+
+                const year = document.getElementById('claimYear').value;
+                const month = document.getElementById('claimMonth').value;
+                const day = document.getElementById('claimDay').value;
+                const subject = document.getElementById('claimSubject').value;
+                const name = document.getElementById('receiverName').value;
+                const iban = document.getElementById('ibanNumber').value.replace(/\s+/g, ' ').trim();
+                const dept = document.getElementById('deptName').value;
+                const manager = document.getElementById('managerName').value;
+
+                let total = items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+
+                const pageW = 210;
+                const margin = 12;
+                const contentW = pageW - margin * 2;
+                let curY = 14;
+
+                // 제목
+                pdf.setFont(mediumFont, 'normal');
+                pdf.setFontSize(18);
+                pdf.setTextColor(17, 17, 17);
+                pdf.text('재정 지출 청구서', pageW / 2, curY, { align: 'center' });
+                curY += 4;
+                pdf.setDrawColor(50, 50, 50);
+                pdf.setLineWidth(0.5);
+                pdf.line(margin, curY, pageW - margin, curY);
+                curY += 5;
+
+                // 기본 정보 표
+                const rows = [
+                    ['1. 청구 일자', `${year}년 ${month} ${day}일`],
+                    ['2. 청구 금액', `€ ${total.toFixed(2)}`],
+                    ['3. 청구 항목', subject],
+                    ['4. 수취인 및 IBAN', `이름: ${name},  IBAN: ${iban}`],
+                    ['5. 부서 확인', `부서: ${dept}  |  성명: ${manager}`]
+                ];
+
+                const col1W = 44;
+                const col2W = contentW - col1W;
+                const rowH = 8.5;
+                pdf.setLineWidth(0.2);
+
+                rows.forEach((row, rIdx) => {
+                    pdf.setFillColor(245, 245, 245);
+                    pdf.setDrawColor(190, 190, 190);
+                    pdf.rect(margin, curY, col1W, rowH, 'FD');
+                    pdf.setFillColor(255, 255, 255);
+                    pdf.rect(margin + col1W, curY, col2W, rowH, 'FD');
+
+                    pdf.setFont(mediumFont, 'normal');
+                    pdf.setFontSize(9.5);
+                    pdf.setTextColor(30, 30, 30);
+                    pdf.text(row[0], margin + 3, curY + 5.6);
+
+                    pdf.setFont(regularFont, 'normal');
+                    if (rIdx === 1) {
+                        pdf.setFont(mediumFont, 'normal');
+                        pdf.setTextColor(217, 119, 6);
+                    } else {
+                        pdf.setTextColor(25, 25, 25);
+                    }
+                    pdf.text(row[1], margin + col1W + 3, curY + 5.6);
+
+                    if (rIdx === 4) {
+                        const textW = pdf.getTextWidth(row[1]);
+                        const sigData = (hasSignature && sigCanvas) ? sigCanvas.toDataURL('image/png') : savedSignatureDataUrl;
+                        if (sigData) {
+                            const sigDim = await getImageDimensions(sigData);
+                            const maxSigW = 24;
+                            const maxSigH = 6.8;
+                            const ratio = Math.min(maxSigW / sigDim.width, maxSigH / sigDim.height);
+                            const drawSigW = sigDim.width * ratio;
+                            const drawSigH = sigDim.height * ratio;
+                            const sigX = margin + col1W + 3 + textW + 2;
+                            const sigY = curY + (rowH - drawSigH) / 2;
+                            pdf.addImage(sigData, 'PNG', sigX, sigY, drawSigW, drawSigH, undefined, 'FAST');
+                        } else {
+                            pdf.setFont(regularFont, 'normal');
+                            pdf.setTextColor(90, 90, 90);
+                            pdf.text('(서명)', margin + col1W + 3 + textW + 2, curY + 5.6);
+                        }
+                    }
+
+                    curY += rowH;
+                });
+
+                curY += 6;
+
+                // 6. 청구 내역 요약
+                pdf.setFont(mediumFont, 'normal');
+                pdf.setFontSize(10.5);
+                pdf.setTextColor(20, 20, 20);
+                pdf.text('6. 청구 내역', margin, curY);
+                curY += 2;
+                pdf.setDrawColor(210, 210, 210);
+                pdf.line(margin, curY, pageW - margin, curY);
+                curY += 4.5;
+
+                const groupedSummary = {};
+                categories.forEach(cat => { groupedSummary[cat] = 0; });
+                items.forEach(item => {
+                    const key = item.desc.trim();
+                    const amt = Number(item.amount) || 0;
+                    if (!groupedSummary[key]) groupedSummary[key] = 0;
+                    groupedSummary[key] += amt;
+                });
+
+                pdf.setFont(regularFont, 'normal');
+                pdf.setFontSize(9.5);
+                for (const [desc, sumAmt] of Object.entries(groupedSummary)) {
+                    if (sumAmt > 0) {
+                        pdf.text(`•  ${desc} - € ${sumAmt.toFixed(2)}`, margin + 3, curY);
+                        curY += 4.8;
+                    }
+                }
+
+                curY += 4;
+
+                // 영수증 증빙 섹션 (1페이지: 영수증 1~9번)
+                pdf.setFont(mediumFont, 'normal');
+                pdf.setFontSize(10.5);
+                pdf.text('영수증 증빙 (1~9)', margin, curY);
+                curY += 2;
+                pdf.line(margin, curY, pageW - margin, curY);
+                curY += 3;
+
+                const cols = 3;
+                const gapX = 4;
+                const gapY = 3;
+                const cardW = (contentW - gapX * (cols - 1)) / cols;
+                const availPage1H = 285 - curY;
+                const cardH = Math.min(54, Math.floor((availPage1H - gapY * 2) / 3));
+
+                const page1Items = items.slice(0, 9);
+                for (let i = 0; i < page1Items.length; i++) {
+                    const col = i % cols;
+                    const row = Math.floor(i / cols);
+                    const x = margin + col * (cardW + gapX);
+                    const y = curY + row * (cardH + gapY);
+                    await drawReceiptCard(pdf, page1Items[i], i, x, y, cardW, cardH, regularFont, mediumFont);
+                }
+
+                // 10번 이후 영수증이 있는 경우 2페이지 이후에 9장씩 배치
+                const restItems = items.slice(9);
+                if (restItems.length > 0) {
+                    const perPage = 9;
+                    const totalExtraPages = Math.ceil(restItems.length / perPage);
+
+                    for (let p = 0; p < totalExtraPages; p++) {
+                        pdf.addPage();
+                        pdf.setFont(mediumFont, 'normal');
+                        let pCurY = 15;
+
+                        const startNum = 10 + p * perPage;
+                        const endNum = Math.min(items.length, startNum + perPage - 1);
+                        pdf.setFontSize(11);
+                        pdf.setTextColor(20, 20, 20);
+                        pdf.text(`영수증 증빙 (${startNum}~${endNum})`, margin, pCurY);
+                        pCurY += 2.5;
+                        pdf.setDrawColor(210, 210, 210);
+                        pdf.line(margin, pCurY, pageW - margin, pCurY);
+                        pCurY += 4;
+
+                        const chunk = restItems.slice(p * perPage, (p + 1) * perPage);
+                        const extraCardH = 74;
+                        for (let i = 0; i < chunk.length; i++) {
+                            const col = i % cols;
+                            const row = Math.floor(i / cols);
+                            const x = margin + col * (cardW + gapX);
+                            const y = pCurY + row * (extraCardH + 4);
+                            await drawReceiptCard(pdf, chunk[i], 9 + p * perPage + i, x, y, cardW, extraCardH, regularFont, mediumFont);
+                        }
+
+                        if (p === totalExtraPages - 1) {
+                            const rowsUsed = Math.ceil(chunk.length / cols);
+                            const footerY = Math.min(282, pCurY + rowsUsed * (extraCardH + 4) + 10);
+                            pdf.setFont(mediumFont, 'normal');
+                            pdf.setFontSize(11);
+                            pdf.text('상기 금액을 정히 청구 합니다.', pageW / 2, footerY, { align: 'center' });
+                        }
+                    }
+                } else {
+                    const rowsUsed = Math.ceil(page1Items.length / cols);
+                    const footerY = Math.min(286, curY + rowsUsed * (cardH + gapY) + 7);
+                    pdf.setFont(mediumFont, 'normal');
+                    pdf.setFontSize(10.5);
+                    pdf.text('상기 금액을 정히 청구 합니다.', pageW / 2, footerY, { align: 'center' });
+                }
+
+                pdf.save(`재정지출청구서_${year}_${month}_유초등부.pdf`);
+            } catch (err) {
+                alert("PDF 생성 중 오류가 발생했습니다: " + err);
+            } finally {
+                btn.innerText = originalBtnText;
+                btn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>
