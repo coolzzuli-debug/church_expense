@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>교회 유초등부 스마트 재정 지출 청구서 (v2026-IOS-PDF-FIX)</title>
+    <title>교회 유초등부 스마트 재정 지출 청구서 (v2026-NOTE-SUPPORT)</title>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -55,21 +55,19 @@
     <div class="container">
         <div class="card" style="text-align: center;">
             <h1>교회 스마트 재정 청구서</h1>
-            <span class="ver-badge">v2026-IOS-PDF-FIX (사진 + PDF 분리 지원)</span>
+            <span class="ver-badge">v2026-NOTE-SUPPORT (공과교재비 · 내용 입력 지원)</span>
             <p class="subtitle">영수증 사진/PDF OCR · 터치 서명 · 고화질 정산 PDF 생성</p>
         </div>
 
         <div class="grid-space">
-            <!-- 1단계: 영수증 업로드/촬영 (아이폰 호환을 위해 사진 버튼과 PDF 버튼 분리) -->
+            <!-- 1단계: 영수증 업로드/촬영 -->
             <div class="card upload-box">
                 <h2><span class="dot"></span> 1. 영수증 사진 또는 PDF 업로드</h2>
                 <p style="font-size: 12px; color: #6b7280; margin-bottom: 12px;">사진은 위 버튼으로, PDF 파일 영수증은 아래 전용 버튼으로 선택하세요.</p>
                 
-                <!-- 기존 사진 선택/촬영 버튼 (100% 동일 유지) -->
                 <label for="receiptInput" class="upload-btn">📷 영수증 사진 선택 / 촬영하기</label>
                 <input type="file" id="receiptInput" accept="image/*" multiple style="display: none;">
 
-                <!-- iOS PDF 파일 선택 전용 버튼 -->
                 <label for="pdfReceiptInput" class="upload-btn-pdf">📄 PDF 파일 영수증 선택하기</label>
                 <input type="file" id="pdfReceiptInput" accept=".pdf,application/pdf" multiple style="display: none;">
 
@@ -155,7 +153,7 @@
         }
 
         const categories = [
-            "간식비", "생일 선물", "부활절", "성탄절", "어린이 주일",
+            "간식비", "공과교재비", "생일 선물", "부활절", "성탄절", "어린이 주일",
             "교사 세미나", "교사 선물", "졸업생 선물", "가을 운동회", "기타 물품"
         ];
 
@@ -374,6 +372,14 @@
             } catch (e) {}
         }
 
+        function escapeAttr(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
         function renderItems() {
             const container = document.getElementById('expenseList');
             if (!container) return;
@@ -400,6 +406,8 @@
                     optionsHTML += `<option value="${cat}" ${selected}>${cat}</option>`;
                 });
 
+                const safeNote = escapeAttr(item.note || '');
+
                 div.innerHTML = `
                     <button type="button" class="delete-btn" data-index="${index}">삭제</button>
                     <span style="font-size: 11px; font-weight: 600; color: #4f46e5;">지출 항목 #${index + 1}</span>
@@ -409,6 +417,7 @@
                             <span style="font-size: 13px; color: #6b7280;">€</span>
                             <input type="number" step="0.01" class="item-amount" data-index="${index}" placeholder="금액" value="${validAmt.toFixed(2)}">
                         </div>
+                        <input type="text" class="item-note" data-index="${index}" placeholder="내용 입력 (선택사항 - 예: 공과책 구매)" value="${safeNote}">
                         ${item.image ? `<div style="margin-top: 8px;"><img src="${item.image}" style="max-height: 110px; width: auto; border-radius: 8px; border: 1px solid #e5e7eb;"></div>` : ''}
                     </div>
                 `;
@@ -423,6 +432,9 @@
             });
             container.querySelectorAll('.item-amount').forEach(inp => {
                 inp.addEventListener('input', () => updateItem(Number(inp.getAttribute('data-index')), 'amount', inp.value));
+            });
+            container.querySelectorAll('.item-note').forEach(inp => {
+                inp.addEventListener('input', () => updateItem(Number(inp.getAttribute('data-index')), 'note', inp.value));
             });
 
             document.getElementById('totalAmountDisplay').innerText = `€ ${total.toFixed(2)}`;
@@ -602,6 +614,7 @@
                 items.push({
                     desc: categoryDesc,
                     amount: detectedAmount,
+                    note: "",
                     image: imgSrc
                 });
                 saveToStorage();
@@ -708,8 +721,17 @@
             });
         }
 
+        // 영수증 라벨 형식: 항목 - 금액 (- 내용)
+        function formatReceiptLabel(item, idx) {
+            const amtStr = `€ ${(parseFloat(item.amount) || 0).toFixed(2)}`;
+            const noteTrim = (item.note || '').trim();
+            return noteTrim
+                ? `[영수증 ${idx + 1}] ${item.desc} - ${amtStr} - ${noteTrim}`
+                : `[영수증 ${idx + 1}] ${item.desc} - ${amtStr}`;
+        }
+
         async function drawReceiptCard(pdf, item, idx, x, y, boxW, boxH) {
-            const label = `[영수증 ${idx + 1}] ${item.desc} (€ ${(parseFloat(item.amount) || 0).toFixed(2)})`;
+            const label = formatReceiptLabel(item, idx);
             addKoreanTextToPdf(pdf, label, x, y + 3.5, {
                 fontSize: 8.5,
                 colorHex: '#1f2937',
@@ -860,17 +882,31 @@
                 curY += 4.5;
 
                 const grouped = {};
-                categories.forEach(c => { grouped[c] = 0; });
+                const groupedNotes = {};
+                categories.forEach(c => {
+                    grouped[c] = 0;
+                    groupedNotes[c] = [];
+                });
                 items.forEach(it => {
                     const k = (it.desc || "기타 물품").trim();
                     grouped[k] = (grouped[k] || 0) + (parseFloat(it.amount) || 0);
+                    if (!groupedNotes[k]) groupedNotes[k] = [];
+                    const n = (it.note || "").trim();
+                    if (n && !groupedNotes[k].includes(n)) {
+                        groupedNotes[k].push(n);
+                    }
                 });
 
                 for (const [catName, sumVal] of Object.entries(grouped)) {
                     if (sumVal > 0) {
-                        addKoreanTextToPdf(pdf, `•  ${catName} - € ${sumVal.toFixed(2)}`, margin + 3, curY, {
+                        const notesList = groupedNotes[catName] || [];
+                        const summaryLine = notesList.length > 0
+                            ? `•  ${catName} - € ${sumVal.toFixed(2)} - ${notesList.join(', ')}`
+                            : `•  ${catName} - € ${sumVal.toFixed(2)}`;
+                        addKoreanTextToPdf(pdf, summaryLine, margin + 3, curY, {
                             fontSize: 9.5,
                             colorHex: '#191919',
+                            maxWidth: contentW - 6,
                             bold: false
                         });
                         curY += 4.8;
